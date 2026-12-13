@@ -396,6 +396,14 @@ footer .wrap{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;
   .sheet{align-self:end;border-radius:12px 12px 0 0;max-height:88%}
 }
 @media (prefers-reduced-motion:reduce){.truck{transition:none}.drop,.evcard{animation:none}}
+.pinbox{width:min(420px,100%);background:var(--surface);color:var(--ink);border:4px solid var(--accent);border-radius:12px;padding:22px;display:grid;gap:12px}
+.pinbox input,.pin-grid input{font:inherit;font-size:22px;letter-spacing:.35em;text-align:center;padding:8px 10px;border:1px solid var(--border-strong);border-radius:var(--r-sm);background:var(--surface);color:var(--ink);width:100%;box-sizing:border-box}
+.pin-err{color:var(--danger);font-weight:800;margin:0}
+.pin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;max-width:420px}
+.pin-grid label{display:grid;gap:4px;font-weight:700}
+.pin-act{display:flex;gap:8px;flex-wrap:wrap}
+.pinbox .pin-act>*{flex:1;width:auto}
+.lockcard{border:2px solid var(--accent)}
 </style>
 
 </head>
@@ -578,6 +586,41 @@ const EMOJIS=["🍓","🍉","🍍","🥥","🥭","🍊","🍌","🍇","🍦","�
 let pickFor=-1;
 const keepNames=()=>S.teams.map(t=>t.name), keepEmo=()=>S.teams.map(t=>t.emoji), keepCols=()=>S.teams.map(t=>t.c);
 let landing=true, newArmed=false;
+/* ---------- PIN fasilitator ---------- */
+const PKEY="scg-icecream-pin";
+const hashPin=p=>{ let h=2166136261; const s="scg-es-krim:"+p; for(let k=0;k<s.length;k++){ h^=s.charCodeAt(k); h=Math.imul(h,16777619); } return (h>>>0).toString(16); };
+let pinHash=null; try{ pinHash=localStorage.getItem(PKEY); }catch(e){}
+let unlocked=false, pinAsk=null, pinNext=null, pinErr="", pinEdit=false, pinMsg="", pinDelArmed=false;
+const locked=()=>!!pinHash && !unlocked;
+function guard(why, fn){ if(!locked()){ fn(); return; } pinAsk=why; pinNext=fn; pinErr=""; render(); }
+function submitPin(){
+  const el=document.getElementById("pinIn"); const v=el?el.value.trim():"";
+  if(hashPin(v)===pinHash){ unlocked=true; const f=pinNext; pinAsk=null; pinNext=null; pinErr=""; f(); return; }
+  pinErr = v ? "PIN salah. Coba lagi." : "Ketik PIN lebih dulu."; render();
+}
+function pinHtml(){
+  return `<div class="overlay" id="pinBack"><section class="pinbox" role="dialog" aria-modal="true" aria-labelledby="pinT">
+    <p class="eyebrow">Khusus fasilitator</p><h2 id="pinT" style="font-size:24px">Masukkan PIN</h2>
+    <p class="hint" style="margin:0">PIN diperlukan untuk ${pinAsk}.</p>
+    <label class="sr" for="pinIn">PIN fasilitator</label>
+    <input id="pinIn" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="••••">
+    ${pinErr?`<p class="pin-err" role="alert">${pinErr}</p>`:""}
+    <div class="pin-act"><button class="primary" id="btnPinOk" type="button">Buka</button><button class="secondary" id="btnPinCancel" type="button">Batal</button></div>
+  </section></div>`;
+}
+function pinBlockHtml(){
+  const msg = pinMsg?`<p class="hint" role="status" style="margin:0"><b>${pinMsg}</b></p>`:"";
+  const forgot = `<p class="hint" style="margin:0">Lupa PIN? Hapus data situs ini di pengaturan browser. Skor tersimpan ikut terhapus.</p>`;
+  if(!pinHash || pinEdit) return `<div class="set-block"><h3>4. PIN fasilitator</h3>
+    <p class="hint" style="margin:0">Opsional. PIN mengunci pengaturan, tombol Batalkan hari, dan tombol Mulai permainan baru dari siswa. PIN berisi 4 sampai 6 angka.</p>
+    <div class="pin-grid"><label>PIN baru<input id="pinA" type="password" inputmode="numeric" autocomplete="off" maxlength="6"></label>
+      <label>Ulangi PIN<input id="pinB" type="password" inputmode="numeric" autocomplete="off" maxlength="6"></label></div>
+    ${msg}<div class="pin-act"><button class="secondary" id="btnPinSet" type="button">${pinHash?"Simpan PIN baru":"Pasang PIN"}</button>${pinEdit?`<button class="secondary" id="btnPinEditNo" type="button">Batal</button>`:""}</div></div>`;
+  return `<div class="set-block"><h3>4. PIN fasilitator</h3>
+    <p class="hint" style="margin:0">PIN aktif. Pengaturan terkunci lagi setelah permainan dimulai atau dilanjutkan.</p>${msg}
+    <div class="pin-act"><button class="secondary" id="btnLockNow" type="button">Kunci sekarang</button><button class="secondary" id="btnPinChange" type="button">Ganti PIN</button>
+      <button class="secondary ${pinDelArmed?"danger":""}" id="btnPinDel" type="button">${pinDelArmed?"Ya, hapus PIN":"Hapus PIN"}</button></div>${forgot}</div>`;
+}
 const hasProgress=()=>S.day>0 || S.phase!=="decide" || S.teams.some(t=>t.log.length);
 const routeOf = t => S.level===3 ? t.dec.route : "utama";
 const isPhone = ()=>matchMedia("(max-width:699px)").matches;
@@ -806,7 +849,7 @@ function doUndo(){
   p.teams.forEach((t,i)=>{ if(S.teams[i]) t.name=S.teams[i].name; });
   S = p; S.forced = keep; S.prev = null; S.phase="decide"; S.event=null;
   S.teams.forEach(t=>{ t.last=null; t.ready=false; });
-  undoArmed=false; sfx.undo(); render(); window.scrollTo({top:0,behavior:"smooth"});
+  undoArmed=false; unlocked=false; sfx.undo(); render(); window.scrollTo({top:0,behavior:"smooth"});
 }
 function roadHtml(){
   const d=DAYS[S.day], res = S.phase!=="decide" && S.teams[0].last;
@@ -1028,11 +1071,15 @@ function landingHtml(){
         <p>Setiap tim mengelola pengiriman selama enam hari dengan kalender lokal Bali. Pilih jenjang peserta dan jumlah tim, lalu mulai permainan.</p></div>
       ${start}
     </div>
+    ${locked()?`<div class="set-block lockcard"><h3>Pengaturan terkunci</h3>
+      <p class="hint" style="margin:0">Fasilitator membuka kunci dengan PIN untuk mengubah jenjang, jumlah tim, nama tim, dan PIN.</p>
+      <div class="pin-act"><button class="secondary" id="btnUnlock" type="button">Buka dengan PIN</button></div></div>`:`
     <div class="set-block"><h3>1. Jenjang peserta</h3>
       <div class="lv-cards">${[1,2,3].map(l=>`<button type="button" class="lv-card" data-act="lvl" data-v="${l}" aria-pressed="${lv===l}"><span class="lv-n">Level ${l}</span><span class="lv-j">${LVINFO[l].j}</span><span class="lv-d">${LVINFO[l].d}</span></button>`).join("")}</div></div>
     <div class="set-block"><h3>2. Jumlah tim</h3>
       <div class="seg" role="group" aria-label="Jumlah tim">${[2,3,4].map(k=>`<button type="button" data-act="nteam" data-v="${k}" aria-pressed="${n===k}">${k} tim</button>`).join("")}</div></div>
     <div class="set-block"><h3>3. Nama dan gambar tim</h3>${namesHtml()}</div>
+    ${pinBlockHtml()}`}
     <details class="set-block rules-box"><summary><h3>Aturan main</h3></summary>${rulesHtml()}</details>
   </section>`;
 }
@@ -1069,11 +1116,12 @@ function render(){
       `<div class="top"><div class="daycol">${dayHtml()}${runHtml()}</div>${roadHtml()}</div>
        ${tabsHtml()}<section class="teams" style="--cols:${S.n}" aria-label="Keputusan tim">${S.teams.map(teamHtml).join("")}</section>`;
   }
-  document.body.classList.toggle("dim", chartOpen || (!landing && S.phase==="event"));
+  document.body.classList.toggle("dim", !!pinAsk || chartOpen || (!landing && S.phase==="event"));
   document.body.classList.toggle("on-landing", landing);
-  layer.innerHTML = chartOpen ? chartHtml() : (!landing && S.phase==="event" ? eventCardHtml() : "");
-  if(chartOpen){ const f=document.getElementById("btnCloseChart"); if(f && !layer.contains(document.activeElement)) f.focus(); }
-  if(!landing && !chartOpen && S.phase==="event"){ const g=document.getElementById("btnGo"); if(g) g.focus(); }
+  layer.innerHTML = pinAsk ? pinHtml() : chartOpen ? chartHtml() : (!landing && S.phase==="event" ? eventCardHtml() : "");
+  if(pinAsk){ const pi=document.getElementById("pinIn"); if(pi) pi.focus(); }
+  else if(chartOpen){ const f=document.getElementById("btnCloseChart"); if(f && !layer.contains(document.activeElement)) f.focus(); }
+  if(!pinAsk && !landing && !chartOpen && S.phase==="event"){ const g=document.getElementById("btnGo"); if(g) g.focus(); }
   save();
   applyZoom();
 }
@@ -1152,6 +1200,8 @@ document.getElementById("btnFull").addEventListener("click", ()=>{
   try{ if(document.fullscreenElement) document.exitFullscreen().catch(()=>{}); else document.documentElement.requestFullscreen().catch(()=>{}); }catch(e){}
 });
 addEventListener("keydown", e=>{
+  if(pinAsk && e.key==="Escape"){ pinAsk=null; pinNext=null; render(); return; }
+  if(pinAsk && e.key==="Enter" && e.target.id==="pinIn"){ e.preventDefault(); submitPin(); return; }
   if(e.key==="Escape" && !pop.hidden){ openPop(false); btnA.focus(); return; }
   if(e.key==="Escape" && chartOpen){ chartOpen=false; render(); document.getElementById("btnChart").focus(); return; }
   if(e.key==="Escape" && settingsOpen){ settingsOpen=false; render(); document.getElementById("btnSettings").focus(); }
@@ -1159,8 +1209,10 @@ addEventListener("keydown", e=>{
 });
 function onClick(e){
   const b=e.target.closest("button");
-  if(!b){ if(e.target.id==="setBack"){ settingsOpen=false; render(); } if(e.target.id==="chartBack"){ chartOpen=false; render(); } return; }
+  if(!b){ if(e.target.id==="pinBack"){ pinAsk=null; pinNext=null; render(); return; } if(e.target.id==="setBack"){ settingsOpen=false; render(); } if(e.target.id==="chartBack"){ chartOpen=false; render(); } return; }
   const i=+b.dataset.i, A=b.dataset.act;
+  if(locked() && ["lvl","nteam","pick","emo"].includes(A)) return;
+  if(locked() && ["btnShuffleColors","btnResetNames","btnPinSet","btnPinDel","btnPinChange"].includes(b.id)) return;
   if(A==="kminus"||A==="kplus"){ const t=S.teams[i], mk=maxKirim(t), cur=Math.min(t.dec.kirim,mk);
     t.dec.kirim = A==="kplus" ? Math.min(mk, Math.floor(cur/5)*5+5) : Math.max(0, Math.ceil(cur/5)*5-5); updDec(i); return; }
   if(A==="pminus"){ S.teams[i].dec.prod=Math.max(0,S.teams[i].dec.prod-5); updDec(i); return; }
@@ -1182,7 +1234,7 @@ function onClick(e){
       return;
     case "btnShowEv": render(); return;
     case "btnGo": S.phase="running"; render(); if(!DAYS[S.day].closed) sfx.horn(); animate(()=>{ S.phase="result"; render(); if(!DAYS[S.day].closed){ sfx.horn(); sfx.coin(); } }); return;
-    case "btnUndo": if(!undoArmed){ undoArmed=true; render(); document.getElementById("btnUndo").focus(); return; } doUndo(); return;
+    case "btnUndo": if(!undoArmed){ guard("membatalkan hari", ()=>{ undoArmed=true; render(); const u=document.getElementById("btnUndo"); if(u) u.focus(); }); return; } doUndo(); return;
     case "btnUndoNo": undoArmed=false; render(); return;
     case "btnChart2": chartOpen=true; render(); return;
     case "btnCloseChart": chartOpen=false; render(); document.getElementById("btnChart").focus(); return;
@@ -1192,11 +1244,26 @@ function onClick(e){
       else { S.day++; S.phase="decide"; S.event=null; S.prev=null; S.teams.forEach(t=>{ t.last=null; t.ready=false; }); morning(); }
       undoArmed=false;
       render(); window.scrollTo({top:0,behavior:"smooth"}); return;
-    case "btnStart": landing=false; tab=0; render(); window.scrollTo({top:0}); return;
-    case "btnResume": landing=false; render(); window.scrollTo({top:0}); return;
+    case "btnPinOk": submitPin(); return;
+    case "btnPinCancel": pinAsk=null; pinNext=null; render(); return;
+    case "btnUnlock": guard("membuka pengaturan", ()=>{ pinMsg=""; render(); }); return;
+    case "btnLockNow": unlocked=false; pinMsg=""; pinDelArmed=false; render(); return;
+    case "btnPinChange": pinEdit=true; pinMsg=""; pinDelArmed=false; render(); return;
+    case "btnPinEditNo": pinEdit=false; pinMsg=""; render(); return;
+    case "btnPinDel":
+      if(!pinDelArmed){ pinDelArmed=true; render(); document.getElementById("btnPinDel").focus(); return; }
+      pinDelArmed=false; pinHash=null; pinEdit=false; try{ localStorage.removeItem(PKEY); }catch(e){} pinMsg="PIN dihapus. Pengaturan terbuka untuk semua."; render(); return;
+    case "btnPinSet": {
+      const a=(document.getElementById("pinA")||{}).value||"", c=(document.getElementById("pinB")||{}).value||"";
+      if(!/^\d{4,6}$/.test(a)) pinMsg="PIN harus berisi 4 sampai 6 angka.";
+      else if(a!==c) pinMsg="Kedua PIN tidak sama. Ketik ulang.";
+      else { pinHash=hashPin(a); try{ localStorage.setItem(PKEY,pinHash); }catch(e){} unlocked=true; pinEdit=false; pinMsg="PIN tersimpan. Pengaturan terkunci setelah permainan dimulai."; }
+      render(); return; }
+    case "btnStart": unlocked=false; pinMsg=""; landing=false; tab=0; render(); window.scrollTo({top:0}); return;
+    case "btnResume": unlocked=false; pinMsg=""; landing=false; render(); window.scrollTo({top:0}); return;
     case "btnNewGame":
-      if(!newArmed){ newArmed=true; render(); document.getElementById("btnNewGame").focus(); return; }
-      newArmed=false; tab=0; S=fresh(pendLevel||S.level, pendN||S.n, keepNames(), keepEmo(), keepCols()); pendLevel=null; pendN=null; landing=false; render(); window.scrollTo({top:0}); return;
+      if(!newArmed){ guard("memulai permainan baru", ()=>{ newArmed=true; render(); document.getElementById("btnNewGame").focus(); }); return; }
+      newArmed=false; unlocked=false; pinMsg=""; tab=0; S=fresh(pendLevel||S.level, pendN||S.n, keepNames(), keepEmo(), keepCols()); pendLevel=null; pendN=null; landing=false; render(); window.scrollTo({top:0}); return;
     case "btnCloseSet": settingsOpen=false; render(); document.getElementById("btnSettings").focus(); return;
     case "btnRestart":
       if(!restartArmed){ restartArmed=true; render(); document.getElementById("btnRestart").focus(); return; }
@@ -1205,8 +1272,8 @@ function onClick(e){
     case "btnShuffleColors": { const p=shuffledColors(); S.teams.forEach((t,k)=>t.c=p[k]); render(); return; }
     case "btnResetNames": S.teams.forEach((t,k)=>{ t.name=TEAMS[k].name; t.emoji=null; }); pickFor=-1; render(); return;
     case "btnKeep": restored=false; render(); return;
-    case "btnNew": restored=false; tab=0; S=fresh(S.level,S.n,keepNames(),keepEmo()); render(); return;
-    case "btnAgain": tab=0; S=fresh(S.level,S.n,keepNames(),keepEmo()); render(); window.scrollTo({top:0}); return;
+    case "btnNew": guard("memulai permainan baru", ()=>{ unlocked=false; restored=false; tab=0; S=fresh(S.level,S.n,keepNames(),keepEmo()); render(); }); return;
+    case "btnAgain": guard("memulai permainan baru", ()=>{ unlocked=false; tab=0; S=fresh(S.level,S.n,keepNames(),keepEmo()); render(); window.scrollTo({top:0}); }); return;
     case "btnCopy": copyCsv(b); return;
   }
 }
@@ -1216,6 +1283,7 @@ function onChange(e){
   const el=e.target;
   if(el.id==="selLevel"){ pendLevel=+el.value; restartArmed=false; render(); return; }
   if(el.id==="selTeams"){ pendN=+el.value; restartArmed=false; render(); return; } if(!el.dataset || el.dataset.tn===undefined) return;
+  if(locked()) return;
   const i=+el.dataset.tn, v=el.value.replace(/\s+/g," ").trim();
   S.teams[i].name = v ? v.slice(0,20) : TEAMS[i].name;
   render();
